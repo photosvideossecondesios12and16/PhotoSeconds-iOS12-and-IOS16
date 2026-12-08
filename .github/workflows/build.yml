@@ -12,18 +12,22 @@ jobs:
   build-debs:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Récupérer les sources
+        uses: actions/checkout@v4
 
-      - name: Unzip
-        run: unzip -o "PhotoSeconds-iOS16-iOS12 v1.0.1.zip"
+      - name: Décompresser l'archive v1.1
+        run: |
+          ZIP_FILE=$(ls -1 *1.1*.zip | head -n 1)
+          unzip -o "$ZIP_FILE"
 
-      - name: Install tools
+      - name: Installer ldid, dpkg et xz
         run: brew install ldid dpkg xz
 
-      - name: Install Theos
-        run: git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
+      - name: Installer Theos
+        run: |
+          git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
 
-      - name: Build iOS 16 Rootless
+      - name: Compiler iOS 16.7.15 Rootless (iPhone 8 Plus · Dopamine)
         run: |
           export THEOS="$HOME/theos"
           cd PhotoSeconds/ios16-rootless
@@ -31,21 +35,21 @@ jobs:
           mkdir -p ../../dist-debs
           cp packages/*.deb ../../dist-debs/
 
-      - name: Build iOS 12 Rootful
+      - name: Compiler iOS 12.1.4 Rootful (iPhone 7 · unc0ver)
         run: |
           export THEOS="$HOME/theos"
           cd PhotoSeconds/ios12-rootful
           make clean package
           cp packages/*.deb ../../dist-debs/
 
-      - name: Publish to Releases
+      - name: Publier les paquets .deb dans Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.0.1 >/dev/null 2>&1; then
-            gh release upload v1.0.1 dist-debs/*.deb --clobber
+          if gh release view v1.1 >/dev/null 2>&1; then
+            gh release upload v1.1 dist-debs/*.deb --clobber
           else
-            gh release create v1.0.1 dist-debs/*.deb \
-              --title "PhotoSeconds v1.0.1" \
+            gh release create v1.1 dist-debs/*.deb \
+              --title "PhotoSeconds v1.1" \
               --notes "iPhone 8 Plus (iOS 16.7.15 Dopamine) : *_iphoneos-arm64.deb | iPhone 7 (iOS 12.1.4 unc0ver) : *_iphoneos-arm.deb"
           fi
