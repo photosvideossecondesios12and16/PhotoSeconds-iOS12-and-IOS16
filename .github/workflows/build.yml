@@ -15,10 +15,20 @@ jobs:
       - name: Récupérer les sources
         uses: actions/checkout@v4
 
-      - name: Décompresser l'archive v1.1.2
+      - name: Extraire l'archive v1.1.3 si présente
         run: |
-          ZIP_FILE=$(ls -1 *1.1.2*.zip | head -n 1)
-          unzip -o "$ZIP_FILE"
+          ZIP_FILE=$(ls -t *1.1.3*.zip 2>/dev/null | head -n 1 || true)
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Archive détectée : $ZIP_FILE"
+            rm -rf _tmp_unzip
+            unzip -o "$ZIP_FILE" -d _tmp_unzip
+            if [ -d "_tmp_unzip/PhotoSeconds" ]; then
+              cp -R _tmp_unzip/PhotoSeconds/* .
+            else
+              cp -R _tmp_unzip/* .
+            fi
+            rm -rf _tmp_unzip
+          fi
 
       - name: Installer ldid, dpkg et xz
         run: brew install ldid dpkg xz
@@ -30,26 +40,26 @@ jobs:
       - name: Compiler iOS 16.7.15 Rootless (iPhone 8 Plus · Dopamine)
         run: |
           export THEOS="$HOME/theos"
-          cd PhotoSeconds/ios16-rootless
+          cd ios16-rootless
           make clean package THEOS_PACKAGE_SCHEME=rootless
-          mkdir -p ../../dist-debs
-          cp packages/*.deb ../../dist-debs/
+          mkdir -p ../dist-debs
+          cp packages/*.deb ../dist-debs/
 
       - name: Compiler iOS 12.1.4 Rootful (iPhone 7 · unc0ver)
         run: |
           export THEOS="$HOME/theos"
-          cd PhotoSeconds/ios12-rootful
+          cd ios12-rootful
           make clean package
-          cp packages/*.deb ../../dist-debs/
+          cp packages/*.deb ../dist-debs/
 
       - name: Publier les paquets .deb dans Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.1.2 >/dev/null 2>&1; then
-            gh release upload v1.1.2 dist-debs/*.deb --clobber
+          if gh release view v1.1.3 >/dev/null 2>&1; then
+            gh release upload v1.1.3 dist-debs/*.deb --clobber
           else
-            gh release create v1.1.2 dist-debs/*.deb \
-              --title "PhotoSeconds v1.1.2" \
+            gh release create v1.1.3 dist-debs/*.deb \
+              --title "PhotoSeconds v1.1.3" \
               --notes "iPhone 8 Plus (iOS 16.7.15 Dopamine) : *_iphoneos-arm64.deb | iPhone 7 (iOS 12.1.4 unc0ver) : *_iphoneos-arm.deb"
           fi
