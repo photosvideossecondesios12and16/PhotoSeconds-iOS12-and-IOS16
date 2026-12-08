@@ -15,9 +15,9 @@ jobs:
       - name: Récupérer les sources
         uses: actions/checkout@v4
 
-      - name: Décompresser l'archive v1.1.1
+      - name: Décompresser l'archive v1.1.2
         run: |
-          ZIP_FILE=$(ls -1 *1.1.1*.zip | head -n 1)
+          ZIP_FILE=$(ls -1 *1.1.2*.zip | head -n 1)
           unzip -o "$ZIP_FILE"
 
       - name: Installer ldid, dpkg et xz
@@ -46,10 +46,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.1.1 >/dev/null 2>&1; then
-            gh release upload v1.1.1 dist-debs/*.deb --clobber
+          if gh release view v1.1.2 >/dev/null 2>&1; then
+            gh release upload v1.1.2 dist-debs/*.deb --clobber
           else
-            gh release create v1.1.1 dist-debs/*.deb \
-              --title "PhotoSeconds v1.1.1" \
+            gh release create v1.1.2 dist-debs/*.deb \
+              --title "PhotoSeconds v1.1.2" \
               --notes "iPhone 8 Plus (iOS 16.7.15 Dopamine) : *_iphoneos-arm64.deb | iPhone 7 (iOS 12.1.4 unc0ver) : *_iphoneos-arm.deb"
           fi
