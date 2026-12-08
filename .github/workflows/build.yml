@@ -5,6 +5,9 @@ on:
   push:
     branches: [ main, master ]
 
+permissions:
+  contents: write
+
 jobs:
   build-debs:
     runs-on: macos-latest
@@ -35,8 +38,14 @@ jobs:
           make clean package
           cp packages/*.deb ../../dist-debs/
 
-      - name: Upload .deb packages
-        uses: actions/upload-artifact@v4
-        with:
-          name: PhotoSeconds-debs
-          path: dist-debs/*.deb
+      - name: Publish to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 dist-debs/*.deb --clobber
+          else
+            gh release create v1.0.0 dist-debs/*.deb \
+              --title "PhotoSeconds v1.0.0" \
+              --notes "iPhone 8 Plus (iOS 16.7.15 Dopamine) : *_iphoneos-arm64.deb | iPhone 7 (iOS 12.1.4 unc0ver) : *_iphoneos-arm.deb"
+          fi
