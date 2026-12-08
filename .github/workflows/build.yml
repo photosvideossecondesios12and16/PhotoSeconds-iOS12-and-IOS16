@@ -8,34 +8,59 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-debs:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - name: Récupérer les sources
         uses: actions/checkout@v4
 
       - name: Extraire l'archive v1.1.3 si présente
         run: |
-          ZIP_FILE=$(ls -t *1.1.3*.zip 2>/dev/null | head -n 1 || true)
-          if [ -n "$ZIP_FILE" ]; then
+          ZIP_FILE=$(git -c core.quotePath=false diff-tree --no-commit-id --name-only -r HEAD -- '*.zip' 2>/dev/null | head -n 1 || true)
+          if [ -z "$ZIP_FILE" ] || [ ! -f "$ZIP_FILE" ]; then
+            ZIP_FILE=$(ls -t *1.1.3*.zip *.zip 2>/dev/null | head -n 1 || true)
+          fi
+          if [ -n "$ZIP_FILE" ] && [ -f "$ZIP_FILE" ]; then
             echo "Archive détectée : $ZIP_FILE"
             rm -rf _tmp_unzip
             unzip -o "$ZIP_FILE" -d _tmp_unzip
             if [ -d "_tmp_unzip/PhotoSeconds" ]; then
-              cp -R _tmp_unzip/PhotoSeconds/* .
+              cp -R _tmp_unzip/PhotoSeconds/. .
             else
-              cp -R _tmp_unzip/* .
+              cp -R _tmp_unzip/. .
             fi
             rm -rf _tmp_unzip
           fi
 
-      - name: Installer ldid, dpkg et xz
-        run: brew install ldid dpkg xz
-
-      - name: Installer Theos
+      - name: Installer les dépendances Linux pour Theos
         run: |
-          git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
+          sudo apt-get update
+          sudo apt-get install -y build-essential fakeroot rsync curl perl zip git libxml2 libtinfo6 dpkg xz-utils
+          sudo update-alternatives --set fakeroot /usr/bin/fakeroot-sysv || true
+
+      - name: Cache Theos + SDK iOS
+        id: cache-theos
+        uses: actions/cache@v4
+        with:
+          path: ~/theos
+          key: theos-linux-v1
+
+      - name: Installer Theos, Toolchain iOS et SDK
+        if: steps.cache-theos.outputs.cache-hit != 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf "$HOME/theos"
+          git clone --depth 1 --recursive --shallow-submodules https://github.com/theos/theos.git "$HOME/theos"
+          mkdir -p "$HOME/theos/toolchain"
+          curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJ -C "$HOME/theos/toolchain/"
+          export THEOS="$HOME/theos"
+          "$THEOS/bin/install-sdk" latest
 
       - name: Compiler iOS 16.7.15 Rootless (iPhone 8 Plus · Dopamine)
         run: |
