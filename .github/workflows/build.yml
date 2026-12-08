@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Unzip
-        run: unzip -o PhotoSeconds-iOS16-iOS12.zip
+        run: unzip -o "PhotoSeconds-iOS16-iOS12 v1.0.1.zip"
 
       - name: Install tools
         run: brew install ldid dpkg xz
@@ -42,10 +42,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.0.0 >/dev/null 2>&1; then
-            gh release upload v1.0.0 dist-debs/*.deb --clobber
+          if gh release view v1.0.1 >/dev/null 2>&1; then
+            gh release upload v1.0.1 dist-debs/*.deb --clobber
           else
-            gh release create v1.0.0 dist-debs/*.deb \
-              --title "PhotoSeconds v1.0.0" \
+            gh release create v1.0.1 dist-debs/*.deb \
+              --title "PhotoSeconds v1.0.1" \
               --notes "iPhone 8 Plus (iOS 16.7.15 Dopamine) : *_iphoneos-arm64.deb | iPhone 7 (iOS 12.1.4 unc0ver) : *_iphoneos-arm.deb"
           fi
