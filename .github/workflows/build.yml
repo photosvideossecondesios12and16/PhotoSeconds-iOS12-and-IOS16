@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build-debs:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - name: Récupérer les sources
         uses: actions/checkout@v4
@@ -39,28 +39,29 @@ jobs:
 
       - name: Installer les dépendances Linux pour Theos
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential fakeroot rsync curl perl zip git libxml2 libtinfo6 dpkg xz-utils
-          sudo update-alternatives --set fakeroot /usr/bin/fakeroot-sysv || true
+          sudo apt-get update || true
+          sudo apt-get install -y --no-install-recommends build-essential fakeroot rsync curl perl zip git libxml2 libtinfo6 xz-utils
+          if [ -e /usr/bin/fakeroot-sysv ]; then sudo update-alternatives --set fakeroot /usr/bin/fakeroot-sysv || true; fi
 
       - name: Cache Theos + SDK iOS
         id: cache-theos
         uses: actions/cache@v4
         with:
           path: ~/theos
-          key: theos-linux-v1
+          key: theos-linux-22-v1
 
       - name: Installer Theos, Toolchain iOS et SDK
-        if: steps.cache-theos.outputs.cache-hit != 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          rm -rf "$HOME/theos"
-          git clone --depth 1 --recursive --shallow-submodules https://github.com/theos/theos.git "$HOME/theos"
-          mkdir -p "$HOME/theos/toolchain"
-          curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJ -C "$HOME/theos/toolchain/"
-          export THEOS="$HOME/theos"
-          "$THEOS/bin/install-sdk" latest
+          if [ ! -x "$HOME/theos/toolchain/linux/iphone/bin/clang" ]; then
+            rm -rf "$HOME/theos"
+            git clone --depth 1 --recursive --shallow-submodules https://github.com/theos/theos.git "$HOME/theos"
+            mkdir -p "$HOME/theos/toolchain"
+            curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJ -C "$HOME/theos/toolchain/"
+            export THEOS="$HOME/theos"
+            "$THEOS/bin/install-sdk" latest
+          fi
 
       - name: Compiler iOS 16.7.15 Rootless (iPhone 8 Plus · Dopamine)
         run: |
