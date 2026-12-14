@@ -1,11 +1,149 @@
-## PhotoSeconds v1.1.4
+name: Build PhotoSeconds (.deb)
 
-### Nouveautés
-- **Nouvelles photos et vidéos séparées** : deux interrupteurs distincts dans *Réglages → PhotoSeconds* (**Nouvelles photos à l’heure actuelle** et **Nouvelles vidéos à l’heure actuelle**).
-- **Enregistrement permanent sans perte** : inscrit directement la date et les secondes ajustées dans les fichiers photos et vidéos.
-- **Interface Photos & Réglages** : affichage `HH:mm:ss` dans la barre du haut, roue native 3 colonnes (`Heures | Minutes | Secondes`), actualisation au défilement et panneau Réglages complet avec activation globale.
-- **Stabilité & gros lots** : gestion améliorée des lots volumineux et corrections de compatibilité rootless (iOS 16) et rootful (iOS 12).
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
 
-### Fichiers `.deb`
-- **`com.photoseconds.ios16_1.1.4_iphoneos-arm64.deb`** → iPhone 8 Plus · iOS 16.7.15 (Dopamine Rootless · Sileo)
-- **`com.photoseconds.ios12_1.1.4_iphoneos-arm.deb`** → iPhone 7 · iOS 12.1.4 (unc0ver Rootful · Cydia / Sileo)
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-debs:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Récupérer les sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Extraire l'archive .zip v1.1.4 si présente
+        run: |
+          ZIP_FILE=$(git -c core.quotePath=false diff-tree --no-commit-id --name-only --diff-filter=AM -r HEAD -- '*.zip' 2>/dev/null | head -n 1 || true)
+          if [ -z "$ZIP_FILE" ] || [ ! -f "$ZIP_FILE" ]; then
+            ZIP_FILE=$(ls -t *1.1.4*.zip 2>/dev/null | head -n 1 || true)
+          fi
+          if [ -z "$ZIP_FILE" ] && [ ! -f "ios16-rootless/Tweak.x" ]; then
+            ZIP_FILE=$(ls -t *.zip 2>/dev/null | head -n 1 || true)
+          fi
+          if [ -n "$ZIP_FILE" ] && [ -f "$ZIP_FILE" ]; then
+            echo "Archive détectée : $ZIP_FILE"
+            rm -rf _tmp_unzip
+            unzip -o "$ZIP_FILE" -d _tmp_unzip
+            rm -rf ios16-rootless/layout/Library/PreferenceLoader/Preferences/PhotoSecondsIcon ios12-rootful/layout/Library/PreferenceLoader/Preferences/PhotoSecondsIcon
+            if [ -d "_tmp_unzip/PhotoSeconds" ]; then
+              cp -R _tmp_unzip/PhotoSeconds/. .
+            else
+              cp -R _tmp_unzip/. .
+            fi
+            rm -rf _tmp_unzip
+          fi
+
+      - name: Installer les dépendances Linux pour Theos
+        run: |
+          sudo apt-get update || true
+          sudo apt-get install -y --no-install-recommends build-essential fakeroot rsync curl perl zip git libxml2 libtinfo6 xz-utils
+          if [ -e /usr/bin/fakeroot-sysv ]; then sudo update-alternatives --set fakeroot /usr/bin/fakeroot-sysv || true; fi
+
+      - name: Cache Theos + SDK iOS
+        id: cache-theos
+        uses: actions/cache@v4
+        with:
+          path: ~/theos
+          key: theos-linux-22-v1
+
+      - name: Installer Theos, Toolchain iOS et SDK
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -x "$HOME/theos/toolchain/linux/iphone/bin/clang" ]; then
+            rm -rf "$HOME/theos"
+            git clone --depth 1 --recursive --shallow-submodules https://github.com/theos/theos.git "$HOME/theos"
+            mkdir -p "$HOME/theos/toolchain"
+            curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJ -C "$HOME/theos/toolchain/"
+            export THEOS="$HOME/theos"
+            "$THEOS/bin/install-sdk" latest
+          fi
+
+      - name: Compiler iOS 16.7.15 Rootless (iPhone 8 Plus · Dopamine)
+        run: |
+          export THEOS="$HOME/theos"
+          rm -rf dist-debs ios16-rootless/packages ios12-rootful/packages
+          cd ios16-rootless
+          make clean package THEOS_PACKAGE_SCHEME=rootless
+          mkdir -p ../dist-debs
+          cp packages/*.deb ../dist-debs/
+
+      - name: Compiler iOS 12.1.4 Rootful (iPhone 7 · unc0ver)
+        run: |
+          export THEOS="$HOME/theos"
+          cd ios12-rootful
+          make clean package
+          cp packages/*.deb ../dist-debs/
+
+      - name: Vérifier le contenu des paquets .deb
+        run: |
+          ls -lh dist-debs/*.deb
+          for f in dist-debs/*.deb; do
+            echo "=== $f ==="
+            dpkg-deb -c "$f"
+          done
+          IOS16_DEB=$(ls dist-debs/*_iphoneos-arm64.deb | head -n 1)
+          LIST16=$(dpkg-deb -c "$IOS16_DEB")
+          for req in \
+            "/var/jb/Library/MobileSubstrate/DynamicLibraries/PhotoSeconds.dylib" \
+            "/var/jb/Library/MobileSubstrate/DynamicLibraries/PhotoSeconds.plist" \
+            "/var/jb/Library/MobileSubstrate/DynamicLibraries/PhotoSecondsSync.dylib" \
+            "/var/jb/Library/MobileSubstrate/DynamicLibraries/PhotoSecondsSync.plist" \
+            "/var/jb/Library/PreferenceBundles/PhotoSecondsPrefs.bundle/PhotoSecondsPrefs" \
+            "/var/jb/Library/PreferenceBundles/PhotoSecondsPrefs.bundle/Root.plist" \
+            "/var/jb/Library/PreferenceLoader/Preferences/PhotoSeconds.plist" \
+            "/var/jb/Library/PreferenceLoader/Preferences/PhotoSeconds.png"; do
+            echo "$LIST16" | grep -Fq "$req" || { echo "ERREUR: chemin manquant dans $IOS16_DEB : $req"; exit 1; }
+          done
+          IOS12_DEB=$(ls dist-debs/*_iphoneos-arm.deb | head -n 1)
+          LIST12=$(dpkg-deb -c "$IOS12_DEB")
+          for req in \
+            "/Library/MobileSubstrate/DynamicLibraries/PhotoSeconds12.dylib" \
+            "/Library/MobileSubstrate/DynamicLibraries/PhotoSeconds12.plist" \
+            "/Library/MobileSubstrate/DynamicLibraries/PhotoSeconds12Sync.dylib" \
+            "/Library/MobileSubstrate/DynamicLibraries/PhotoSeconds12Sync.plist" \
+            "/Library/PreferenceBundles/PhotoSecondsPrefs.bundle/PhotoSecondsPrefs" \
+            "/Library/PreferenceLoader/Preferences/PhotoSeconds.plist"; do
+            echo "$LIST12" | grep -Fq "$req" || { echo "ERREUR: chemin manquant dans $IOS12_DEB : $req"; exit 1; }
+          done
+
+      - name: Publier les paquets .deb dans Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat <<'EOF' > /tmp/release-notes.md
+          ## PhotoSeconds v1.1.4
+
+          ### Nouveautés
+          - **Nouvelles photos et vidéos séparées** : deux interrupteurs distincts dans *Réglages → PhotoSeconds* (**Nouvelles photos à l’heure actuelle** et **Nouvelles vidéos à l’heure actuelle**).
+          - **Enregistrement permanent sans perte** : inscrit directement la date et les secondes ajustées dans les fichiers photos et vidéos.
+          - **Interface Photos & Réglages** : affichage `HH:mm:ss` dans la barre du haut, roue native 3 colonnes (`Heures | Minutes | Secondes`), actualisation au défilement et panneau Réglages complet avec activation globale.
+          - **Stabilité & gros lots** : gestion améliorée des lots volumineux et corrections de compatibilité rootless (iOS 16) et rootful (iOS 12).
+
+          ### Fichiers `.deb`
+          - **`com.photoseconds.ios16_1.1.4_iphoneos-arm64.deb`** → iPhone 8 Plus · iOS 16.7.15 (Dopamine Rootless · Sileo)
+          - **`com.photoseconds.ios12_1.1.4_iphoneos-arm.deb`** → iPhone 7 · iOS 12.1.4 (unc0ver Rootful · Cydia / Sileo)
+          EOF
+          if gh release view v1.1.4 >/dev/null 2>&1; then
+            for old_asset in $(gh release view v1.1.4 --json assets -q '.assets[].name' 2>/dev/null || true); do
+              case "$old_asset" in
+                *.deb) gh release delete-asset v1.1.4 "$old_asset" -y || true ;;
+              esac
+            done
+            gh release upload v1.1.4 dist-debs/*.deb --clobber
+            gh release edit v1.1.4 --title "PhotoSeconds v1.1.4" --notes-file /tmp/release-notes.md
+          else
+            gh release create v1.1.4 dist-debs/*.deb \
+              --title "PhotoSeconds v1.1.4" \
+              --notes-file /tmp/release-notes.md
+          fi
