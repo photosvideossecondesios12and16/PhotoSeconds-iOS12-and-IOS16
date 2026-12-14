@@ -73,6 +73,14 @@ jobs:
         run: |
           export THEOS="$HOME/theos"
           rm -rf dist-debs ios16-rootless/packages ios12-rootful/packages
+          python3 - <<'PYEOF'
+          import pathlib, re
+          p = pathlib.Path("ios16-rootless/Makefile")
+          s = p.read_text()
+          s = re.sub(r"\tif \[ -d [^\n]*Library[^\n]*\]; then.*?\tfi\n", "", s, flags=re.S)
+          s = s.replace("$(THEOS_STAGING_DIR)/var/jb", "$(THEOS_STAGING_DIR)")
+          p.write_text(s)
+          PYEOF
           cd ios16-rootless
           make clean package THEOS_PACKAGE_SCHEME=rootless
           mkdir -p ../dist-debs
@@ -95,25 +103,25 @@ jobs:
           IOS16_DEB=$(ls dist-debs/*_iphoneos-arm64.deb | head -n 1)
           LIST16=$(dpkg-deb -c "$IOS16_DEB")
           for req in \
-            "/var/jb/Library/MobileSubstrate/DynamicLibraries/PhotoSeconds.dylib" \
-            "/var/jb/Library/MobileSubstrate/DynamicLibraries/PhotoSeconds.plist" \
-            "/var/jb/Library/MobileSubstrate/DynamicLibraries/PhotoSecondsSync.dylib" \
-            "/var/jb/Library/MobileSubstrate/DynamicLibraries/PhotoSecondsSync.plist" \
-            "/var/jb/Library/PreferenceBundles/PhotoSecondsPrefs.bundle/PhotoSecondsPrefs" \
-            "/var/jb/Library/PreferenceBundles/PhotoSecondsPrefs.bundle/Root.plist" \
-            "/var/jb/Library/PreferenceLoader/Preferences/PhotoSeconds.plist" \
-            "/var/jb/Library/PreferenceLoader/Preferences/PhotoSeconds.png"; do
+            "./var/jb/Library/MobileSubstrate/DynamicLibraries/PhotoSeconds.dylib" \
+            "./var/jb/Library/MobileSubstrate/DynamicLibraries/PhotoSeconds.plist" \
+            "./var/jb/Library/MobileSubstrate/DynamicLibraries/PhotoSecondsSync.dylib" \
+            "./var/jb/Library/MobileSubstrate/DynamicLibraries/PhotoSecondsSync.plist" \
+            "./var/jb/Library/PreferenceBundles/PhotoSecondsPrefs.bundle/PhotoSecondsPrefs" \
+            "./var/jb/Library/PreferenceBundles/PhotoSecondsPrefs.bundle/Root.plist" \
+            "./var/jb/Library/PreferenceLoader/Preferences/PhotoSeconds.plist" \
+            "./var/jb/Library/PreferenceLoader/Preferences/PhotoSeconds.png"; do
             echo "$LIST16" | grep -Fq "$req" || { echo "ERREUR: chemin manquant dans $IOS16_DEB : $req"; exit 1; }
           done
           IOS12_DEB=$(ls dist-debs/*_iphoneos-arm.deb | head -n 1)
           LIST12=$(dpkg-deb -c "$IOS12_DEB")
           for req in \
-            "/Library/MobileSubstrate/DynamicLibraries/PhotoSeconds12.dylib" \
-            "/Library/MobileSubstrate/DynamicLibraries/PhotoSeconds12.plist" \
-            "/Library/MobileSubstrate/DynamicLibraries/PhotoSeconds12Sync.dylib" \
-            "/Library/MobileSubstrate/DynamicLibraries/PhotoSeconds12Sync.plist" \
-            "/Library/PreferenceBundles/PhotoSecondsPrefs.bundle/PhotoSecondsPrefs" \
-            "/Library/PreferenceLoader/Preferences/PhotoSeconds.plist"; do
+            "./Library/MobileSubstrate/DynamicLibraries/PhotoSeconds12.dylib" \
+            "./Library/MobileSubstrate/DynamicLibraries/PhotoSeconds12.plist" \
+            "./Library/MobileSubstrate/DynamicLibraries/PhotoSeconds12Sync.dylib" \
+            "./Library/MobileSubstrate/DynamicLibraries/PhotoSeconds12Sync.plist" \
+            "./Library/PreferenceBundles/PhotoSecondsPrefs.bundle/PhotoSecondsPrefs" \
+            "./Library/PreferenceLoader/Preferences/PhotoSeconds.plist"; do
             echo "$LIST12" | grep -Fq "$req" || { echo "ERREUR: chemin manquant dans $IOS12_DEB : $req"; exit 1; }
           done
 
