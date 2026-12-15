@@ -22,18 +22,20 @@ jobs:
 
       - name: Extraire l'archive .zip v1.1.4 si présente
         run: |
-          ZIP_FILE=""
-          while IFS= read -r candidate; do
-            if [ -n "$candidate" ] && [ -f "$candidate" ]; then
-              ZIP_FILE="$candidate"
-              break
-            fi
-          done < <(git -c core.quotePath=false log -n 40 --name-only --diff-filter=AM --pretty=format: -- '*.zip' 2>/dev/null || true)
+          if [ ! -f "ios16-rootless/Makefile" ] && [ -f "PhotoSeconds/ios16-rootless/Makefile" ]; then
+            cp -R PhotoSeconds/. .
+          fi
+          ZIP_FILE=$(find . -maxdepth 3 -type f -name '*1.1.4*.zip' 2>/dev/null | head -n 1 || true)
           if [ -z "$ZIP_FILE" ] || [ ! -f "$ZIP_FILE" ]; then
-            ZIP_FILE=$(find . -maxdepth 2 -type f -name '*1.1.4*.zip' 2>/dev/null | head -n 1 || true)
+            while IFS= read -r candidate; do
+              if [ -n "$candidate" ] && [ -f "$candidate" ]; then
+                ZIP_FILE="$candidate"
+                break
+              fi
+            done < <(git -c core.quotePath=false log -n 40 --name-only --diff-filter=AM --pretty=format: -- '*.zip' 2>/dev/null || true)
           fi
           if [ -z "$ZIP_FILE" ] || [ ! -f "$ZIP_FILE" ]; then
-            ZIP_FILE=$(find . -maxdepth 2 -type f -name '*.zip' 2>/dev/null | head -n 1 || true)
+            ZIP_FILE=$(find . -maxdepth 3 -type f -name '*.zip' 2>/dev/null | head -n 1 || true)
           fi
           if [ -n "$ZIP_FILE" ] && [ -f "$ZIP_FILE" ]; then
             ZIP_TS=$(git log -1 --format=%ct -- "$ZIP_FILE" 2>/dev/null || true)
@@ -55,11 +57,19 @@ jobs:
               echo "Fichiers décompressés déjà plus récents que $ZIP_FILE, extraction ignorée."
             fi
           fi
+          if [ ! -f "ios16-rootless/Makefile" ] && [ -f "PhotoSeconds/ios16-rootless/Makefile" ]; then
+            cp -R PhotoSeconds/. .
+          fi
+          if [ ! -f "ios16-rootless/Makefile" ] || [ ! -f "ios12-rootful/Makefile" ]; then
+            echo "ERREUR: Dossiers ios16-rootless/ et ios12-rootful/ introuvables."
+            ls -la
+            exit 1
+          fi
 
       - name: Installer les dépendances Linux pour Theos
         run: |
           sudo apt-get update || true
-          sudo apt-get install -y --no-install-recommends build-essential fakeroot rsync curl perl zip git libxml2 libtinfo6 xz-utils
+          sudo apt-get install -y --no-install-recommends build-essential fakeroot rsync curl perl zip unzip git libxml2 libtinfo6 xz-utils ca-certificates
           if [ -e /usr/bin/fakeroot-sysv ]; then sudo update-alternatives --set fakeroot /usr/bin/fakeroot-sysv || true; fi
 
       - name: Cache Theos + SDK iOS
@@ -67,13 +77,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/theos
-          key: theos-linux-22-v1
+          key: theos-linux-22-v2
 
       - name: Installer Theos, Toolchain iOS et SDK
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          if [ ! -x "$HOME/theos/toolchain/linux/iphone/bin/clang" ]; then
+          if [ ! -x "$HOME/theos/toolchain/linux/iphone/bin/clang" ] || [ -z "$(ls -A "$HOME/theos/sdks" 2>/dev/null || true)" ]; then
             rm -rf "$HOME/theos"
             git clone --depth 1 --recursive --shallow-submodules https://github.com/theos/theos.git "$HOME/theos"
             mkdir -p "$HOME/theos/toolchain"
@@ -86,14 +96,7 @@ jobs:
         run: |
           export THEOS="$HOME/theos"
           rm -rf dist-debs ios16-rootless/packages ios12-rootful/packages
-          python3 - <<'PYEOF'
-          import pathlib, re
-          p = pathlib.Path("ios16-rootless/Makefile")
-          s = p.read_text()
-          s = re.sub(r"\tif \[ -d [^\n]*Library[^\n]*\]; then.*?\tfi\n", "", s, flags=re.S)
-          s = s.replace("$(THEOS_STAGING_DIR)/var/jb", "$(THEOS_STAGING_DIR)")
-          p.write_text(s)
-          PYEOF
+          python3 -c 'import pathlib, re; p = pathlib.Path("ios16-rootless/Makefile"); s = p.read_text(); s = re.sub(r"\tif \[ -d [^\n]*Library[^\n]*\]; then.*?\tfi\n", "", s, flags=re.S); s = s.replace("$(THEOS_STAGING_DIR)/var/jb", "$(THEOS_STAGING_DIR)"); p.write_text(s)'
           cd ios16-rootless
           make clean package THEOS_PACKAGE_SCHEME=rootless
           mkdir -p ../dist-debs
@@ -146,19 +149,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cat <<'EOF' > /tmp/release-notes.md
-          ## PhotoSeconds v1.1.4
-
-          ### Nouveautés
-          - **Nouvelles photos et vidéos séparées** : deux interrupteurs distincts dans *Réglages → PhotoSeconds* (**Nouvelles photos à l’heure actuelle** et **Nouvelles vidéos à l’heure actuelle**).
-          - **Enregistrement permanent sans perte** : inscrit directement la date et les secondes ajustées dans les fichiers photos et vidéos.
-          - **Interface Photos & Réglages** : affichage `HH:mm:ss` dans la barre du haut, roue native 3 colonnes (`Heures | Minutes | Secondes`), actualisation au défilement et panneau Réglages complet avec activation globale.
-          - **Stabilité & gros lots** : gestion améliorée des lots volumineux et corrections de compatibilité rootless (iOS 16) et rootful (iOS 12).
-
-          ### Fichiers `.deb`
-          - **`com.photoseconds.ios16_1.1.4_iphoneos-arm64.deb`** → iPhone 8 Plus · iOS 16.7.15 (Dopamine Rootless · Sileo)
-          - **`com.photoseconds.ios12_1.1.4_iphoneos-arm.deb`** → iPhone 7 · iOS 12.1.4 (unc0ver Rootful · Cydia / Sileo)
-          EOF
+          printf '%s\n' \
+            '## PhotoSeconds v1.1.4' \
+            '' \
+            '### Nouveautés' \
+            '- **Nouvelles photos et vidéos séparées** : deux interrupteurs distincts dans *Réglages → PhotoSeconds* (**Nouvelles photos à l’heure actuelle** et **Nouvelles vidéos à l’heure actuelle**).' \
+            '- **Enregistrement permanent sans perte** : inscrit directement la date et les secondes ajustées dans les fichiers photos et vidéos.' \
+            '- **Interface Photos & Réglages** : affichage `HH:mm:ss` dans la barre du haut, roue native 3 colonnes (`Heures | Minutes | Secondes`), actualisation au défilement et panneau Réglages complet avec activation globale.' \
+            '- **Stabilité & gros lots** : gestion améliorée des lots volumineux et corrections de compatibilité rootless (iOS 16) et rootful (iOS 12).' \
+            '' \
+            '### Fichiers `.deb`' \
+            '- **`com.photoseconds.ios16_1.1.4_iphoneos-arm64.deb`** → iPhone 8 Plus · iOS 16.7.15 (Dopamine Rootless · Sileo)' \
+            '- **`com.photoseconds.ios12_1.1.4_iphoneos-arm.deb`** → iPhone 7 · iOS 12.1.4 (unc0ver Rootful · Cydia / Sileo)' \
+            > /tmp/release-notes.md
           if gh release view v1.1.4 >/dev/null 2>&1; then
             for old_asset in $(gh release view v1.1.4 --json assets -q '.assets[].name' 2>/dev/null || true); do
               case "$old_asset" in
