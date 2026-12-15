@@ -106,10 +106,17 @@ jobs:
           if [ ! -x "$HOME/theos/toolchain/linux/iphone/bin/clang" ] || [ -z "$(ls -A "$HOME/theos/sdks" 2>/dev/null || true)" ]; then
             rm -rf "$HOME/theos"
             git clone --depth 1 --recursive --shallow-submodules https://github.com/theos/theos.git "$HOME/theos"
-            mkdir -p "$HOME/theos/toolchain"
+            mkdir -p "$HOME/theos/toolchain" "$HOME/theos/sdks"
             curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJ -C "$HOME/theos/toolchain/"
             export THEOS="$HOME/theos"
-            "$THEOS/bin/install-sdk" latest
+            if ! "$THEOS/bin/install-sdk" latest </dev/null; then
+              curl -fsSL https://github.com/theos/sdks/archive/refs/heads/master.tar.gz | tar -xz -C /tmp || true
+              cp -R /tmp/sdks-master/*.sdk "$THEOS/sdks/" 2>/dev/null || true
+              rm -rf /tmp/sdks-master
+            fi
+            if [ -z "$(ls -A "$THEOS/sdks" 2>/dev/null || true)" ]; then
+              curl -fsSL https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz | tar -xJ -C "$THEOS/sdks/"
+            fi
           fi
 
       - name: Compiler iOS 16.7.15 Rootless (iPhone 8 Plus · Dopamine)
@@ -164,6 +171,12 @@ jobs:
             "Library/PreferenceLoader/Preferences/PhotoSeconds.plist"; do
             echo "$LIST12" | grep -Fq "$req" || { echo "ERREUR: chemin manquant dans $IOS12_DEB : $req"; exit 1; }
           done
+
+      - name: Sauvegarder les .deb dans Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhotoSeconds-v1.2.0-debs
+          path: dist-debs/*.deb
 
       - name: Publier les paquets .deb dans Releases
         env:
