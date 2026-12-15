@@ -20,14 +20,20 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Extraire l'archive .zip v1.1.4 si présente
+      - name: Extraire et isoler les sources v1.2.0
         run: |
           if [ ! -f "ios16-rootless/Makefile" ] && [ -f "PhotoSeconds/ios16-rootless/Makefile" ]; then
-            cp -R PhotoSeconds/. .
+            rm -rf ios16-rootless ios12-rootful
+            cp -R PhotoSeconds/ios16-rootless ./ios16-rootless
+            cp -R PhotoSeconds/ios12-rootful ./ios12-rootful
           fi
-          ZIP_FILE=$(find . -maxdepth 3 -type f -name '*1.1.4*.zip' 2>/dev/null | head -n 1 || true)
+
+          ZIP_FILE=$(find . -maxdepth 3 -type f -name '*1.2.0*.zip' 2>/dev/null | head -n 1 || true)
           if [ -z "$ZIP_FILE" ] || [ ! -f "$ZIP_FILE" ]; then
             while IFS= read -r candidate; do
+              case "$candidate" in
+                *1.1.3*|*1.1.4*) continue ;;
+              esac
               if [ -n "$candidate" ] && [ -f "$candidate" ]; then
                 ZIP_FILE="$candidate"
                 break
@@ -35,36 +41,50 @@ jobs:
             done < <(git -c core.quotePath=false log -n 40 --name-only --diff-filter=AM --pretty=format: -- '*.zip' 2>/dev/null || true)
           fi
           if [ -z "$ZIP_FILE" ] || [ ! -f "$ZIP_FILE" ]; then
-            ZIP_FILE=$(find . -maxdepth 3 -type f -name '*.zip' 2>/dev/null | head -n 1 || true)
+            ZIP_FILE=$(find . -maxdepth 3 -type f -name '*.zip' ! -name '*1.1.3*' ! -name '*1.1.4*' 2>/dev/null | head -n 1 || true)
           fi
+
           if [ -n "$ZIP_FILE" ] && [ -f "$ZIP_FILE" ]; then
             ZIP_TS=$(git log -1 --format=%ct -- "$ZIP_FILE" 2>/dev/null || true)
             TWEAK_TS=$(git log -1 --format=%ct -- "ios16-rootless/Tweak.x" 2>/dev/null || true)
             ZIP_TS=${ZIP_TS:-0}
             TWEAK_TS=${TWEAK_TS:-0}
-            if [ ! -f "ios16-rootless/Tweak.x" ] || [ "$ZIP_TS" -ge "$TWEAK_TS" ]; then
-              echo "Archive détectée : $ZIP_FILE"
+            IS_CURRENT_VER=0
+            if [ -f "ios16-rootless/control" ] && grep -Fq "Version: 1.2.0" "ios16-rootless/control"; then
+              IS_CURRENT_VER=1
+            fi
+            if [ "$IS_CURRENT_VER" -eq 0 ] || [ ! -f "ios16-rootless/Tweak.x" ] || [ "$ZIP_TS" -ge "$TWEAK_TS" ]; then
+              echo "Archive v1.2.0 détectée : $ZIP_FILE"
               rm -rf _tmp_unzip
               unzip -o "$ZIP_FILE" -d _tmp_unzip
-              rm -rf ios16-rootless/layout/Library/PreferenceLoader/Preferences/PhotoSecondsIcon ios12-rootful/layout/Library/PreferenceLoader/Preferences/PhotoSecondsIcon
-              if [ -d "_tmp_unzip/PhotoSeconds" ]; then
-                cp -R _tmp_unzip/PhotoSeconds/. .
-              else
-                cp -R _tmp_unzip/. .
+              SRC_ROOT="_tmp_unzip"
+              if [ -d "_tmp_unzip/PhotoSeconds/ios16-rootless" ]; then
+                SRC_ROOT="_tmp_unzip/PhotoSeconds"
+              fi
+              rm -rf ios16-rootless ios12-rootful
+              cp -R "$SRC_ROOT/ios16-rootless" ./ios16-rootless
+              cp -R "$SRC_ROOT/ios12-rootful" ./ios12-rootful
+              if [ -f "$SRC_ROOT/README.md" ]; then
+                cp "$SRC_ROOT/README.md" ./README.md
               fi
               rm -rf _tmp_unzip
             else
-              echo "Fichiers décompressés déjà plus récents que $ZIP_FILE, extraction ignorée."
+              echo "Sources v1.2.0 déjà à jour par rapport à $ZIP_FILE, extraction ignorée."
             fi
           fi
-          if [ ! -f "ios16-rootless/Makefile" ] && [ -f "PhotoSeconds/ios16-rootless/Makefile" ]; then
-            cp -R PhotoSeconds/. .
-          fi
+
+          rm -rf ios16-rootless/layout/Library/PreferenceLoader/Preferences/PhotoSecondsIcon ios12-rootful/layout/Library/PreferenceLoader/Preferences/PhotoSecondsIcon
           if [ ! -f "ios16-rootless/Makefile" ] || [ ! -f "ios12-rootful/Makefile" ]; then
-            echo "ERREUR: Dossiers ios16-rootless/ et ios12-rootful/ introuvables."
+            echo "ERREUR: Dossiers ios16-rootless/ et ios12-rootful/ introuvables. Importe le .zip v1.2.0 dans ton dépôt."
             ls -la
             exit 1
           fi
+          if ! grep -Fq "Version: 1.2.0" "ios16-rootless/control"; then
+            echo "ERREUR: Les fichiers trouvés ne sont pas en v1.2.0 (anciens fichiers 1.1.3/1.1.4 détectés). Importe PhotoSeconds-iOS16-iOS12 v1.2.0.zip."
+            cat ios16-rootless/control || true
+            exit 1
+          fi
+          chmod 0755 ios16-rootless/layout/DEBIAN/postinst ios12-rootful/layout/DEBIAN/postinst 2>/dev/null || true
 
       - name: Installer les dépendances Linux pour Theos
         run: |
@@ -150,30 +170,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           printf '%s\n' \
-            '## PhotoSeconds v1.1.4' \
+            '## PhotoSeconds v1.2.0' \
             '' \
             '### Nouveautés' \
+            '- **Rétablir & Ajuster fiabilisés** : bouton Rétablir en haut à droite dès l’ouverture après toute modification (heures, minutes ou secondes) et Ajuster actif dès le changement des secondes.' \
             '- **Nouvelles photos et vidéos séparées** : deux interrupteurs distincts dans *Réglages → PhotoSeconds* (**Nouvelles photos à l’heure actuelle** et **Nouvelles vidéos à l’heure actuelle**).' \
             '- **Enregistrement permanent sans perte** : inscrit directement la date et les secondes ajustées dans les fichiers photos et vidéos.' \
-            '- **Interface Photos & Réglages** : affichage `HH:mm:ss` dans la barre du haut, roue native 3 colonnes (`Heures | Minutes | Secondes`), actualisation au défilement et panneau Réglages complet avec activation globale.' \
-            '- **Stabilité & gros lots** : gestion améliorée des lots volumineux et corrections de compatibilité rootless (iOS 16) et rootful (iOS 12).' \
+            '- **Interface Photos & Réglages** : affichage `HH:mm:ss` dans la barre du haut, roue native 3 colonnes (`Heures | Minutes | Secondes`), actualisation au défilement et panneau Réglages complet.' \
             '' \
             '### Fichiers `.deb`' \
-            '- **`com.photoseconds.ios16_1.1.4_iphoneos-arm64.deb`** → iPhone 8 Plus · iOS 16.7.15 (Dopamine Rootless · Sileo)' \
-            '- **`com.photoseconds.ios12_1.1.4_iphoneos-arm.deb`** → iPhone 7 · iOS 12.1.4 (unc0ver Rootful · Cydia / Sileo)' \
+            '- **`com.photoseconds.ios16_1.2.0_iphoneos-arm64.deb`** → iPhone 8 Plus · iOS 16.7.15 (Dopamine Rootless · Sileo)' \
+            '- **`com.photoseconds.ios12_1.2.0_iphoneos-arm.deb`** → iPhone 7 · iOS 12.1.4 (unc0ver Rootful · Cydia / Sileo)' \
             > /tmp/release-notes.md
-          if gh release view v1.1.4 >/dev/null 2>&1; then
-            for old_asset in $(gh release view v1.1.4 --json assets -q '.assets[].name' 2>/dev/null || true); do
+          if gh release view v1.2.0 >/dev/null 2>&1; then
+            for old_asset in $(gh release view v1.2.0 --json assets -q '.assets[].name' 2>/dev/null || true); do
               case "$old_asset" in
-                *.deb) gh release delete-asset v1.1.4 "$old_asset" -y || true ;;
+                *.deb) gh release delete-asset v1.2.0 "$old_asset" -y || true ;;
               esac
             done
-            gh release upload v1.1.4 dist-debs/*.deb --clobber
-            gh release edit v1.1.4 --title "PhotoSeconds v1.1.4" --notes-file /tmp/release-notes.md
+            gh release upload v1.2.0 dist-debs/*.deb --clobber
+            gh release edit v1.2.0 --title "PhotoSeconds v1.2.0" --notes-file /tmp/release-notes.md
           else
-            git push origin :refs/tags/v1.1.4 >/dev/null 2>&1 || true
-            gh release create v1.1.4 dist-debs/*.deb \
+            git push origin :refs/tags/v1.2.0 >/dev/null 2>&1 || true
+            gh release create v1.2.0 dist-debs/*.deb \
               --target "${{ github.sha }}" \
-              --title "PhotoSeconds v1.1.4" \
+              --title "PhotoSeconds v1.2.0" \
               --notes-file /tmp/release-notes.md
           fi
