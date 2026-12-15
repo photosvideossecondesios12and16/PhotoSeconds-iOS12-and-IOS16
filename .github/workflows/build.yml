@@ -3,7 +3,6 @@ name: Build PhotoSeconds (.deb)
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
 
 permissions:
   contents: write
@@ -19,28 +18,42 @@ jobs:
       - name: Récupérer les sources
         uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
 
       - name: Extraire l'archive .zip v1.1.4 si présente
         run: |
-          ZIP_FILE=$(git -c core.quotePath=false diff-tree --no-commit-id --name-only --diff-filter=AM -r HEAD -- '*.zip' 2>/dev/null | head -n 1 || true)
+          ZIP_FILE=""
+          while IFS= read -r candidate; do
+            if [ -n "$candidate" ] && [ -f "$candidate" ]; then
+              ZIP_FILE="$candidate"
+              break
+            fi
+          done < <(git -c core.quotePath=false log -n 40 --name-only --diff-filter=AM --pretty=format: -- '*.zip' 2>/dev/null || true)
           if [ -z "$ZIP_FILE" ] || [ ! -f "$ZIP_FILE" ]; then
-            ZIP_FILE=$(ls -t *1.1.4*.zip 2>/dev/null | head -n 1 || true)
+            ZIP_FILE=$(find . -maxdepth 2 -type f -name '*1.1.4*.zip' 2>/dev/null | head -n 1 || true)
           fi
-          if [ -z "$ZIP_FILE" ] && [ ! -f "ios16-rootless/Tweak.x" ]; then
-            ZIP_FILE=$(ls -t *.zip 2>/dev/null | head -n 1 || true)
+          if [ -z "$ZIP_FILE" ] || [ ! -f "$ZIP_FILE" ]; then
+            ZIP_FILE=$(find . -maxdepth 2 -type f -name '*.zip' 2>/dev/null | head -n 1 || true)
           fi
           if [ -n "$ZIP_FILE" ] && [ -f "$ZIP_FILE" ]; then
-            echo "Archive détectée : $ZIP_FILE"
-            rm -rf _tmp_unzip
-            unzip -o "$ZIP_FILE" -d _tmp_unzip
-            rm -rf ios16-rootless/layout/Library/PreferenceLoader/Preferences/PhotoSecondsIcon ios12-rootful/layout/Library/PreferenceLoader/Preferences/PhotoSecondsIcon
-            if [ -d "_tmp_unzip/PhotoSeconds" ]; then
-              cp -R _tmp_unzip/PhotoSeconds/. .
+            ZIP_TS=$(git log -1 --format=%ct -- "$ZIP_FILE" 2>/dev/null || true)
+            TWEAK_TS=$(git log -1 --format=%ct -- "ios16-rootless/Tweak.x" 2>/dev/null || true)
+            ZIP_TS=${ZIP_TS:-0}
+            TWEAK_TS=${TWEAK_TS:-0}
+            if [ ! -f "ios16-rootless/Tweak.x" ] || [ "$ZIP_TS" -ge "$TWEAK_TS" ]; then
+              echo "Archive détectée : $ZIP_FILE"
+              rm -rf _tmp_unzip
+              unzip -o "$ZIP_FILE" -d _tmp_unzip
+              rm -rf ios16-rootless/layout/Library/PreferenceLoader/Preferences/PhotoSecondsIcon ios12-rootful/layout/Library/PreferenceLoader/Preferences/PhotoSecondsIcon
+              if [ -d "_tmp_unzip/PhotoSeconds" ]; then
+                cp -R _tmp_unzip/PhotoSeconds/. .
+              else
+                cp -R _tmp_unzip/. .
+              fi
+              rm -rf _tmp_unzip
             else
-              cp -R _tmp_unzip/. .
+              echo "Fichiers décompressés déjà plus récents que $ZIP_FILE, extraction ignorée."
             fi
-            rm -rf _tmp_unzip
           fi
 
       - name: Installer les dépendances Linux pour Theos
@@ -155,7 +168,9 @@ jobs:
             gh release upload v1.1.4 dist-debs/*.deb --clobber
             gh release edit v1.1.4 --title "PhotoSeconds v1.1.4" --notes-file /tmp/release-notes.md
           else
+            git push origin :refs/tags/v1.1.4 >/dev/null 2>&1 || true
             gh release create v1.1.4 dist-debs/*.deb \
+              --target "${{ github.sha }}" \
               --title "PhotoSeconds v1.1.4" \
               --notes-file /tmp/release-notes.md
           fi
